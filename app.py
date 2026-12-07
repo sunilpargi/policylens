@@ -17,6 +17,7 @@ Streamlit re-runs this whole script on every click, so:
 import csv
 import io
 import json
+import os
 from collections import Counter
 from pathlib import Path
 
@@ -38,6 +39,14 @@ EXAMPLES = [
 ]
 
 st.set_page_config(page_title="PolicyLens", page_icon="📘", layout="wide")
+
+# On Streamlit Cloud the API key comes from "Secrets" (not a .env file).
+# Copy them into environment variables so generator.py finds them the same way.
+try:
+    for key, value in st.secrets.items():
+        os.environ.setdefault(key, str(value))
+except Exception:
+    pass   # running locally without secrets.toml -> .env is used instead
 
 
 @st.cache_resource(show_spinner="Indexing policy documents...")
