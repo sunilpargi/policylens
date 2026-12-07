@@ -37,7 +37,7 @@ load_dotenv()
 
 PROVIDERS = {
     #           base URL (OpenAI-compatible endpoint)                 default model
-    "groq":   ("https://api.groq.com/openai/v1",                        "llama-3.3-70b-versatile"),
+    "groq":   ("https://api.groq.com/openai/v1",                        "openai/gpt-oss-120b"),
     "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.8-flash"),
     "openai": (None,                                                    "gpt-4.1-mini"),
 }
@@ -52,7 +52,9 @@ Answer the question using ONLY the numbered sources provided. Rules:
 4. Prefer sources marked "Approved". If an outdated, draft or unknown-version source says
    something different, give the current rule and briefly mention the difference.
 5. You provide information only, never approval or legal/compliance decisions.
-6. Keep the answer short: 1 to 3 sentences."""
+6. Keep the answer short: 1 to 3 sentences.
+7. Write numbers exactly as they appear in the sources (as digits, e.g. "2 days", not "two days").
+8. Cite with separate square-bracket tags exactly like [S1] or [S1][S2] - no other citation style."""
 
 ABSTAIN_MESSAGE = ("The supplied policy documents do not establish this. "
                    "Please rephrase your question, or check with the policy owner.")
@@ -114,9 +116,32 @@ def build_context(hits: list[dict]) -> str:
     return "\n\n".join(blocks)
 
 
+NUMBER_WORDS = {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6",
+                "seven": "7", "eight": "8", "nine": "9", "ten": "10", "eleven": "11",
+                "twelve": "12", "fifteen": "15", "eighteen": "18", "twenty": "20",
+                "thirty": "30", "ninety": "90"}
+
+
+def words_to_digits(text: str) -> str:
+    """'two days' -> '2 days' so 'two' and '2' are treated as the same number."""
+    return re.sub(r"\b(" + "|".join(NUMBER_WORDS) + r")\b",
+                  lambda m: NUMBER_WORDS[m.group(1).lower()], text, flags=re.IGNORECASE)
+
+
 def numbers_in(text: str) -> set[str]:
     """All numbers in a text, e.g. '15', '2.0', '500' (commas removed: 2,500 -> 2500)."""
-    return set(re.findall(r"\d+(?:\.\d+)?", text.replace(",", "")))
+    return set(re.findall(r"\d+(?:\.\d+)?", words_to_digits(text).replace(",", "")))
+
+
+def normalize_citations(text: str) -> str:
+    """LLMs write citations in different styles. Convert them all to [S1][S2]:
+    [S1, S2] -> [S1][S2]     【S1】 or 【S1†L3】 -> [S1]     (S1) -> [S1]     [S1†L3] -> [S1]"""
+    text = re.sub(r"【\s*(S\d+)[^】]*】", r"[\1]", text)
+    text = re.sub(r"\(\s*(S\d+)\s*\)", r"[\1]", text)
+    text = re.sub(r"\[\s*S\d+(?:\s*[,;]\s*S\d+)+\s*\]",
+                  lambda m: "".join(f"[{t}]" for t in re.findall(r"S\d+", m.group(0))), text)
+    text = re.sub(r"\[\s*(S\d+)[^\]]*\]", r"[\1]", text)
+    return text
 
 
 def make_citation(n: int, hit: dict) -> dict:
@@ -179,6 +204,8 @@ def answer_question(question: str, retrieval: dict) -> dict:
     except Exception as error:
         return extractive_answer(question, hits, result, f"LLM call failed ({type(error).__name__}).")
 
+    result["raw_llm"] = raw                      # kept for failure analysis
+    raw = normalize_citations(raw)
     if NOT_FOUND in raw:
         result["note"] = "The LLM found no answer in the retrieved passages."
         result["warnings"] = []
