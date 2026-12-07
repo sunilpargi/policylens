@@ -35,8 +35,13 @@
 
 ## 9:00 – 13:00 · P3 — Grounding and guardrails (FR-03, FR-05, FR-06)
 1. **Ask:** "Are exceptions automatically approved?" → abstains.
+   Then **Ask:** "How do I get reimbursed for hotel stays?" → abstains **and asks a clarifying question**
+   ("Did you mean… Travel Policy – Section 4: Claims?"); click the suggestion, then **Ask** → cited answer.
+   > "It didn't guess about hotels — it pointed the user to the closest real section and let them confirm."
    > "Three layers: evidence gate, strict prompt, and a code checker that verifies every citation and number."
 2. **Compare tab:** Travel Policy 1.0 vs 2.0 → Section 4 `'30' -> '15'`, Section 5 added.
+   Switch to **Any two clauses** → Travel Policy v2.0 Section 4 vs Expense Guidelines Section 3 →
+   15 days (travel) vs 30 days (non-travel), with Draft / unknown-version warnings.
    > "The diff is deterministic, so every difference shown is literally in the text; the LLM only summarizes."
 3. Show `verify_answer()` in `generator.py` for 30 seconds.
 

@@ -43,6 +43,7 @@ PROVIDERS = {
 }
 
 NOT_FOUND = "NOT_FOUND"
+SUGGEST_MIN_SEMANTIC = 0.30   # weak hits above this are offered as "did you mean" topics
 
 SYSTEM_PROMPT = """You are PolicyLens, a policy assistant for employees and auditors.
 Answer the question using ONLY the numbered sources provided. Rules:
@@ -191,6 +192,10 @@ def answer_question(question: str, retrieval: dict) -> dict:
     if retrieval["evidence"] != "strong" or not hits:
         result["note"] = "Retrieved passages were too weakly related to the question."
         result["warnings"] = []
+        result["suggestions"] = clarifying_suggestions(hits)
+        if result["suggestions"]:
+            topics = "; ".join(result["suggestions"])
+            result["answer"] = (ABSTAIN_MESSAGE + f" Did you mean to ask about one of these topics: {topics}?")
         return result
 
     # No LLM configured -> extractive fallback (still grounded and cited)
@@ -224,6 +229,18 @@ def answer_question(question: str, retrieval: dict) -> dict:
     cited_titles = {hits[n - 1]["title"] for n in cited}
     result["warnings"] = [w for w in result["warnings"] if any(t in w for t in cited_titles)]
     return result
+
+
+def clarifying_suggestions(hits: list[dict], min_semantic: float = SUGGEST_MIN_SEMANTIC) -> list[str]:
+    """FR-06 'ask clarifying questions': when evidence is too weak to answer, offer the
+    closest policy sections as topics the user may have meant (titles only, no content)."""
+    topics = []
+    for h in hits:
+        if h.get("semantic", 0) >= min_semantic:
+            topic = f"{h['title']} - {h['section']}"
+            if topic not in topics:
+                topics.append(topic)
+    return topics[:3]
 
 
 def extractive_answer(question: str, hits: list[dict], result: dict, note: str) -> dict:
@@ -293,6 +310,38 @@ def compare_versions(chunks: list[dict], doc_id: str, version_a: str, version_b:
             pass
     return {"doc_id": doc_id, "version_a": version_a, "version_b": version_b,
             "rows": rows, "summary": summary, "method": method}
+
+
+def compare_clauses(chunk_a: dict, chunk_b: dict) -> dict:
+    """FR-05 for ANY two excerpts (e.g. Travel Policy Section 4 vs Expense Guidelines
+    Section 3). The deterministic part lists the numbers/facts each clause contains;
+    the LLM (if available) writes a short comparison that may use ONLY these two texts
+    and is rejected if it contains a number not found in them."""
+    nums_a, nums_b = numbers_in(chunk_a["text"]), numbers_in(chunk_b["text"])
+    result = {
+        "label_a": source_label(chunk_a), "label_b": source_label(chunk_b),
+        "text_a": chunk_a["text"], "text_b": chunk_b["text"],
+        "numbers_only_a": sorted(nums_a - nums_b, key=float),
+        "numbers_only_b": sorted(nums_b - nums_a, key=float),
+        "numbers_shared": sorted(nums_a & nums_b, key=float),
+        "flags": [f for f in (chunk_a.get("flags", []) + chunk_b.get("flags", []))],
+        "summary": "", "method": "deterministic",
+    }
+    if llm_available():
+        prompt = (f"[A] {result['label_a']}\n{chunk_a['text']}\n\n"
+                  f"[B] {result['label_b']}\n{chunk_b['text']}\n\n"
+                  "Compare clause A and clause B in at most 4 short bullet points: what each requires "
+                  "and how they differ. Tag each bullet with [A], [B] or [A][B]. Use only these two "
+                  "texts; if they cover different situations, say so.")
+        try:
+            summary = call_llm("You compare policy clauses precisely and briefly.", prompt)
+            allowed = numbers_in(chunk_a["text"] + " " + chunk_b["text"] + " "
+                                 + result["label_a"] + " " + result["label_b"])
+            if not (numbers_in(summary) - allowed):
+                result["summary"], result["method"] = summary, "llm summary (number-checked)"
+        except Exception:
+            pass
+    return result
 
 
 # ---------------------------------------------------------------------------

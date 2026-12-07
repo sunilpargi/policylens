@@ -17,8 +17,8 @@ It provides traceable information — not legal or compliance approval.
 | FR-02 | Indexing / retrieval | `retriever.py` | Section-level chunks; hybrid search = 0.7 × semantic (all-MiniLM-L6-v2) + 0.3 × BM25 keywords |
 | FR-03 | Grounded Q&A | `generator.py` | LLM sees only numbered sources `[S1]…`; must cite every sentence; output verified in code |
 | FR-04 | Version awareness | `retriever.py` | Non-approved docs ranked lower (×0.85); OUTDATED / NOT APPROVED / UNKNOWN VERSION flags; CONFLICT detection when the same section differs across versions |
-| FR-05 | Clause comparison | `generator.py` → `compare_versions()` | Deterministic section-by-section diff (`difflib`); LLM only summarizes, and the summary is number-checked |
-| FR-06 | No-answer handling | `retriever.py` + `generator.py` | Evidence gate before the LLM, `NOT_FOUND` instruction, and a citation/number checker after it |
+| FR-05 | Clause comparison | `generator.py` → `compare_versions()`, `compare_clauses()` | (a) two versions of one policy: deterministic section-by-section diff (`difflib`); (b) **any two clauses across documents**: side-by-side texts + numbers unique to each; the LLM only summarizes, and every summary is number-checked |
+| FR-06 | No-answer handling | `retriever.py` + `generator.py` | Evidence gate before the LLM, `NOT_FOUND` instruction, citation/number checker after it; when evidence is weak, the closest topics are offered as **clarifying "Did you mean…?" follow-ups** (titles only, no content) |
 | FR-07 | Access controls | `retriever.py`, `audit.py`, `app.py` | Restricted chunks removed **before** ranking; restricted text redacted in logs; audit log visible to auditors only |
 | FR-08 | Feedback / audit | `audit.py` | Append-only JSON Lines log: question, role, retrieved chunk IDs + scores, answer, citations, model, feedback |
 | FR-09 | Evaluation metrics | `evaluate.py` | 26 labelled questions + comparison test → `eval/results.json` and `eval/report.md` |
@@ -175,7 +175,8 @@ answers were rejected as "uncited" (A02, A03, A18), and it wrote "two" instead o
 | Type | Question | Result |
 |---|---|---|
 | Directly answerable | "When must travel expense claims be submitted?" | "Within 15 days of trip completion" — Travel Policy v2.0, Section 4, p.2, with OUTDATED + CONFLICT warnings for v1.0 |
-| Cross-document comparison | Compare Travel Policy v1.0 vs v2.0 | Section 4 changed: `'30' -> '15'`; receipts now only above INR 500; Section 5 (Cancellations) added |
+| Version comparison | Compare Travel Policy v1.0 vs v2.0 | Section 4 changed: `'30' -> '15'`; receipts now only above INR 500; Section 5 (Cancellations) added |
+| Cross-document comparison | Travel Policy v2.0 §4 vs Expense Guidelines §3 | Travel claims 15 days vs non-travel claims 30 days; flags that Expense Guidelines is Draft with unknown version |
 | Unanswerable | "Are exceptions automatically approved?" | Abstained: "The supplied policy documents do not establish this…" |
 
 ---

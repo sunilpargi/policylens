@@ -23,7 +23,8 @@ from pathlib import Path
 import streamlit as st
 
 import audit
-from generator import answer_question, compare_versions, llm_available, llm_settings
+from generator import (answer_question, compare_clauses, compare_versions, llm_available,
+                       llm_settings, source_label)
 from ingest import SUPPORTED_EXTENSIONS, load_documents
 from retriever import ROLES, Retriever, can_access
 
@@ -146,6 +147,14 @@ with tab_ask:
         if result["note"]:
             st.caption(f"ℹ️ {result['note']}  ·  method: {result['method']}")
 
+        # FR-06 clarifying question: offer the closest topics as one-click follow-ups
+        if result.get("suggestions"):
+            st.markdown("**Did you mean one of these topics?**")
+            for topic in result["suggestions"]:
+                follow_up = f"What does the {topic.replace(' - ', ' ')} say?"
+                st.button(topic, key=f"sugg_{last['id']}_{topic}",
+                          on_click=use_example, args=(follow_up,))
+
         for w in result["warnings"]:
             st.warning(f"⚠️ {w}")
 
@@ -179,36 +188,67 @@ with tab_ask:
 # Tab 2: Compare versions (FR-05)
 # ---------------------------------------------------------------------------
 with tab_compare:
-    st.subheader("Compare two versions of a policy")
     visible = [c for c in retriever.chunks if can_access(c, role)]
-    docs = {}
-    for c in visible:
-        docs.setdefault(c["doc_id"], {"title": c["title"], "versions": set()})["versions"].add(c["version"])
-    multi = {d: v for d, v in docs.items() if len(v["versions"]) >= 2}
+    mode = st.radio("Compare", ["Two versions of one policy", "Any two clauses (cross-document)"],
+                    horizontal=True)
 
-    if not multi:
-        st.info("No document with two or more versions is visible for your role.")
+    # --- Mode 1: two versions of the same policy (section-by-section diff) ---
+    if mode == "Two versions of one policy":
+        st.subheader("Compare two versions of a policy")
+        docs = {}
+        for c in visible:
+            docs.setdefault(c["doc_id"], {"title": c["title"], "versions": set()})["versions"].add(c["version"])
+        multi = {d: v for d, v in docs.items() if len(v["versions"]) >= 2}
+
+        if not multi:
+            st.info("No document with two or more versions is visible for your role.")
+        else:
+            doc_id = st.selectbox("Document", list(multi), format_func=lambda d: multi[d]["title"])
+            versions = sorted(multi[doc_id]["versions"])
+            ca, cb = st.columns(2)
+            va = ca.selectbox("Older version", versions, index=0)
+            vb = cb.selectbox("Newer version", versions, index=len(versions) - 1)
+            if st.button("Compare", type="primary"):
+                comp = compare_versions(visible, doc_id, va, vb)
+                st.info(comp["summary"])
+                st.caption(f"Method: {comp['method']}")
+                for r in comp["rows"]:
+                    icon = {"unchanged": "⚪", "changed": "🟠", "added": "🟢", "removed": "🔴"}[r["status"]]
+                    with st.expander(f"{icon} {r['section']} - {r['status']}",
+                                     expanded=r["status"] != "unchanged"):
+                        if r["changes"]:
+                            st.markdown("**Changes:** " + "; ".join(r["changes"]))
+                        left, right = st.columns(2)
+                        left.markdown(f"**v{va}**  \n{r['text_a'] or '_(not present)_'}")
+                        left.caption(r["cite_a"])
+                        right.markdown(f"**v{vb}**  \n{r['text_b'] or '_(not present)_'}")
+                        right.caption(r["cite_b"])
+
+    # --- Mode 2: any two clauses, even from different documents ---
     else:
-        doc_id = st.selectbox("Document", list(multi), format_func=lambda d: multi[d]["title"])
-        versions = sorted(multi[doc_id]["versions"])
+        st.subheader("Compare any two policy clauses")
+        options = {c["chunk_id"]: c for c in visible}
+        labels = {cid: source_label(c) for cid, c in options.items()}
+        ids = list(options)
         ca, cb = st.columns(2)
-        va = ca.selectbox("Older version", versions, index=0)
-        vb = cb.selectbox("Newer version", versions, index=len(versions) - 1)
-        if st.button("Compare", type="primary"):
-            comp = compare_versions(visible, doc_id, va, vb)
-            st.info(comp["summary"])
+        id_a = ca.selectbox("Clause A", ids, format_func=lambda i: labels[i], key="clause_a")
+        id_b = cb.selectbox("Clause B", ids, index=min(1, len(ids) - 1),
+                            format_func=lambda i: labels[i], key="clause_b")
+        if st.button("Compare clauses", type="primary"):
+            chunk_a = dict(options[id_a], flags=retriever.version_flags(options[id_a]))
+            chunk_b = dict(options[id_b], flags=retriever.version_flags(options[id_b]))
+            comp = compare_clauses(chunk_a, chunk_b)
+            if comp["summary"]:
+                st.info(comp["summary"])
             st.caption(f"Method: {comp['method']}")
-            for r in comp["rows"]:
-                icon = {"unchanged": "⚪", "changed": "🟠", "added": "🟢", "removed": "🔴"}[r["status"]]
-                with st.expander(f"{icon} {r['section']} - {r['status']}",
-                                 expanded=r["status"] != "unchanged"):
-                    if r["changes"]:
-                        st.markdown("**Changes:** " + "; ".join(r["changes"]))
-                    left, right = st.columns(2)
-                    left.markdown(f"**v{va}**  \n{r['text_a'] or '_(not present)_'}")
-                    left.caption(r["cite_a"])
-                    right.markdown(f"**v{vb}**  \n{r['text_b'] or '_(not present)_'}")
-                    right.caption(r["cite_b"])
+            for flag in dict.fromkeys(comp["flags"]):
+                st.warning(f"⚠️ {flag}")
+            left, right = st.columns(2)
+            left.markdown(f"**[A] {comp['label_a']}**  \n{comp['text_a']}")
+            right.markdown(f"**[B] {comp['label_b']}**  \n{comp['text_b']}")
+            show_table([{"numbers only in A": ", ".join(comp["numbers_only_a"]) or "-",
+                         "numbers only in B": ", ".join(comp["numbers_only_b"]) or "-",
+                         "numbers in both": ", ".join(comp["numbers_shared"]) or "-"}])
 
 # ---------------------------------------------------------------------------
 # Tab 3: Documents (what is indexed, with version + access info)
