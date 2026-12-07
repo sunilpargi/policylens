@@ -1,0 +1,10 @@
+streamlit
+numpy
+fastembed
+rank-bm25
+pypdf
+python-docx
+reportlab
+openai
+python-dotenv
+pandas

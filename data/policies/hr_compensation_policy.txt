@@ -1,0 +1,12 @@
+Document: HR Compensation Policy
+Document ID: POL-COMP
+Version: 2.0
+Effective Date: 2024-04-01
+Status: Approved
+Access: hr, auditor
+
+Section 1: Salary Bands
+Band L1 salary range is INR 4 to 6 lakh per year. Band L2 is INR 6 to 10 lakh per year. Band L3 is INR 10 to 18 lakh per year.
+
+Section 2: Increments
+The annual increment cycle runs every April based on the performance rating.

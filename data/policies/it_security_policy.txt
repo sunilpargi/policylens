@@ -1,0 +1,18 @@
+Document: IT Security Policy
+Document ID: POL-ITSEC
+Version: 3.1
+Effective Date: 2024-06-15
+Status: Approved
+Access: all
+
+Section 1: Passwords
+Passwords must be at least 12 characters long and must be changed every 90 days.
+
+Section 2: Multi-Factor Authentication
+Multi-factor authentication is mandatory for email, VPN and all cloud applications.
+
+Section 3: Devices
+Laptops must lock automatically after 5 minutes of inactivity. USB storage devices are not allowed without written approval from the IT Security team.
+
+Section 4: Incident Reporting
+Any security incident or suspected phishing email must be reported to the IT Security team within 24 hours.
